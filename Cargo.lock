@@ -10206,6 +10206,7 @@ dependencies = [
 name = "photocraft-engine"
 version = "0.8.2"
 dependencies = [
+ "base64 0.22.1",
  "blake3",
  "craft-affinity",
  "craft-cms",

@@ -21,6 +21,10 @@ corpus = ["photocraft-engine-vector/corpus"]
 photocraft-engine-core = { workspace = true }
 photocraft-engine-paint = { workspace = true }
 photocraft-engine-vector = { workspace = true }
+# Ubunye: the Kopano sync commands (`ubunye_kopano`).
+base64 = "0.22"
+photocraft-format = { workspace = true }
+serde_json = { workspace = true }
 
 # What tests/ and examples/ use.
 [dev-dependencies]
@@ -36,7 +40,6 @@ photocraft-compose = { workspace = true }
 photocraft-doc = { workspace = true }
 # Core's allocation failpoints, which the Fade tests arm.
 photocraft-engine-core = { workspace = true, features = ["failpoints"] }
-photocraft-format = { workspace = true }
 photocraft-geom = { workspace = true }
 photocraft-io = { workspace = true, features = ["testgen"] }
 photocraft-paint = { workspace = true }
@@ -44,7 +47,6 @@ photocraft-raster = { workspace = true, features = ["testgen"] }
 photocraft-testkit = { workspace = true }
 photocraft-text = { workspace = true }
 photocraft-vector = { workspace = true }
-serde_json = { workspace = true }
 rayon = { workspace = true }
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 exr = { version = "1.73", default-features = false }
