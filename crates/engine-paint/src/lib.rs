@@ -5,6 +5,8 @@
 //! [`session`] makes a session after it. Apps use `photocraft-engine`, which installs every engine crate.
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+// Ubunye: upstream's tests are written for a newer clippy than our pinned 1.97, which asks for `contains` on ranges.
+#![cfg_attr(test, allow(clippy::manual_range_contains))]
 
 // The core items this crate's code names as `crate::x`, so the code reads as it did inside core
 // (photocraft#15710).

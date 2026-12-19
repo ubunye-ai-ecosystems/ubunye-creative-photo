@@ -186,36 +186,27 @@ mod tests {
         assert!(!app.ui.updates_open);
     }
 
+    /// Ubunye: no update check reaches upstream (an upstream PhotoCraft "update" would replace Ubunye Photo),
+    /// and nothing checks for releases on its own: Help > Check for Updates opens the product page.
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
-    fn manual_check_works_when_automatic_checks_are_off_and_opens_status() {
-        let (started, checks) = mpsc::channel();
-        let started = Mutex::new(started);
-        let source: craft::update::updater::CheckSource = Arc::new(move || {
-            let _ = started.lock().unwrap().send(());
-            Err("offline".into())
-        });
+    fn the_updater_never_names_an_upstream_repository() {
+        let a = &crate::UPDATE_APP;
+        assert!(!a.repo.to_lowercase().starts_with("storytold/"), "{}", a.repo);
+        assert_eq!(a.repo, "ubunye-ai-ecosystems/ubunye-creative-photo");
+        assert!(!a.releases_url().contains("storytold"));
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn ticking_with_automatic_checks_on_starts_no_check() {
         let mut app = app();
-        let ctx = app.ctx().clone();
-        let command = "help.checkForUpdates";
-        let menu_enabled = |app: &mut PhotocraftApp| menus::row(menus::model(app, &ctx).rows(), command).unwrap().enabled;
-        app.updates_rt.updater = None;
-        assert!(!menu_enabled(&mut app), "a desktop launch without an updater must keep the menu item disabled");
-        assert!(menus::invoke(&mut app, &ctx, command, serde_json::json!({})).is_err());
-        assert!(!app.ui.updates_open);
-
-        app.updates_rt.updater = Some(craft::update::updater::Updater::new(&crate::UPDATE_APP, photocraft_engine::build_info::VERSION).with_source(source));
-        app.session.edit_prefs(|p| p.general.automatically_check_updates = false);
-
+        assert!(app.session.prefs().general.automatically_check_updates);
         tick(&mut app);
-        assert!(checks.recv_timeout(Duration::from_millis(100)).is_err(), "no automatic check while the preference is off");
-        assert_eq!(*app.updates_rt.updater.as_ref().unwrap().status(), craft::update::updater::Status::Idle);
-
-        assert!(menu_enabled(&mut app), "Help must offer a manual check with automatic checks off and no document");
-        menus::invoke(&mut app, &ctx, command, serde_json::json!({})).unwrap();
-        assert!(app.ui.updates_open);
-        assert_ne!(*app.updates_rt.updater.as_ref().unwrap().status(), craft::update::updater::Status::Idle);
-        assert!(checks.recv_timeout(Duration::from_secs(5)).is_ok(), "the manual check ran");
+        assert!(!app.ui.updates_open);
+        if let Some(updater) = app.updates_rt.updater.as_ref() {
+            assert_eq!(*updater.status(), craft::update::updater::Status::Idle);
+        }
     }
 
     #[test]

@@ -934,7 +934,7 @@ fn main() -> eframe::Result {
                     let ctx = cc.egui_ctx.clone();
                     move || ctx.request_repaint()
                 }));
-                let link = if let Some((listener, token, _)) = control {
+                let link = if let Some((listener, token, _, _)) = control {
                     let host = craft::ui::runtime::windows::WindowHost::of(&cc.egui_ctx);
                     let (requests, server) = craft::automation::server::serve(listener, token, host)?;
                     eprintln!("photocraft: control server listening on {}", server.addr);

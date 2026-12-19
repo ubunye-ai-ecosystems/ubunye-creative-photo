@@ -400,9 +400,8 @@ fn owner_only(path: &Path) -> Result<(), String> {
 pub fn install_gates(services: &mut Services) {
     let step: fn(&str, &serde_json::Value) -> photocraft_engine::Result<()> = photocraft_automation::workspace::authorize_desktop_engine_step;
     services.automation_authorize = Some(step);
-    services.automation_command = Some(Box::new(|id: &str, params: &serde_json::Value| {
-        photocraft_automation::workspace::authorize_desktop_engine_command(id, params).map_err(|error| error.to_string())
-    }));
+    services.automation_command =
+        Some(Box::new(|id: &str, params: &serde_json::Value| photocraft_automation::workspace::authorize_desktop_engine_step(id, params)));
 }
 
 /// The Share & Collaborate window's [`StartControl`]. `existing`: the `--control` server this
