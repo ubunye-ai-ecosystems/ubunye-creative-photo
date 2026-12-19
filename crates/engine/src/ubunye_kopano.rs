@@ -28,8 +28,9 @@ use photocraft_format::zip::{ZipReader, ZipWriter};
 use photocraft_format::{LoadOptions, PcraftWriter, SaveOptions};
 use serde_json::{Value, json};
 
+use crate::CoreSession as Session;
 use crate::commands::CommandSpec;
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result};
 
 /// Raw bytes of objects one `kopano.objects` reply may carry (about 6.7 MiB as base64).
 const REPLY_BUDGET: usize = 5 << 20;

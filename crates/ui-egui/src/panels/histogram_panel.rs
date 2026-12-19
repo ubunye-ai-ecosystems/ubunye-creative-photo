@@ -21,6 +21,7 @@ use craft::imaging::ui::scopes::{
 use craft::ui::menu::PanelRow;
 use craft::ui::runtime::commands::{CommandRef, CommandSet as _, CommandState};
 use craft::ui::runtime::env::Label;
+use craft::ui::style::DataChannel;
 use photocraft_color::ColorMode;
 use photocraft_doc::adjust::ToneSpace;
 use photocraft_doc::{DocId, Document, LayerContent};
@@ -118,7 +119,7 @@ impl HistChannel {
 
     /// The colour the channel draws in; Luminosity and the composite are neutral.
     fn ink(self, mode: ColorMode) -> ChannelColor {
-        self.tone_channel(mode).map_or(ChannelColor::Neutral, |channel| channel.color())
+        self.tone_channel(mode).map_or(ChannelColor::Channel(DataChannel::Luma), |channel| channel.color())
     }
 }
 
@@ -351,7 +352,9 @@ fn committed_key(app: &PhotocraftApp) -> Option<(HistKey, ToneSpace, HistSource)
         Some((d, r, k)) if d == doc && r == revision => k,
         _ => tone::selection_key(&st.doc),
     };
-    let source_tag = tone::tag(source, space, HistScope::Selection, sel);
+    // A tile that fails to read counts as zeros, and as its pixels again once it reads, without a new revision: the
+    // key follows the scratch read-error generation too (`crate::scratch_reads`).
+    let source_tag = crate::scratch_reads::with(tone::tag(source, space, HistScope::Selection, sel));
     Some((HistKey { doc, revision, source: source_tag, preview: 0, max_level }, space, source))
 }
 

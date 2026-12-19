@@ -210,8 +210,8 @@ EXACT_RULES = [
     ("crates/automation/src/app_dirs.rs", '"PhotoCraftData"', f'"{DATA_DIR}"'),
     ("apps/photocraft/src/services.rs", "`<exe dir>/PhotoCraftData`", f"`<exe dir>/{DATA_DIR}`"),
     # Help menu: upstream's Discord and ArtCraft links (upstream v0.18 dropped the title-bar button).
-    ("crates/engine/src/shell_commands.rs", '"Join the ArtCraft Discord…"', '"Join the Community…"'),
-    ("crates/engine/src/shell_commands.rs", '("help.artcraftWebsite", "ArtCraft Website",', '("help.artcraftWebsite", "Upstream PhotoCraft Project",'),
+    ("crates/engine-core/src/shell_commands.rs", '"Join the ArtCraft Discord…"', '"Join the Community…"'),
+    ("crates/engine-core/src/shell_commands.rs", '("help.artcraftWebsite", "ArtCraft Website",', '("help.artcraftWebsite", "Upstream PhotoCraft Project",'),
     # Web build: favicon from our icon.
     ("apps/photocraft-web/index.html", "  <title>PhotoCraft</title>\n", f'  <title>{NAME}</title>\n  <link data-trunk rel="icon" type="image/svg+xml" href="../../assets/app-icon/photocraft.svg" />\n'),
     ("apps/photocraft-web-boot/index.html", "  <title>PhotoCraft</title>\n", f'  <title>{NAME}</title>\n  <link data-trunk rel="icon" type="image/svg+xml" href="../../assets/app-icon/photocraft.svg" />\n'),
@@ -753,7 +753,7 @@ def check() -> int:
                 problems.append(f"{r}:{n}: {line.strip()[:120]}")
             if code and PRODUCT.search(line) and not KEEP_LINE.search(line):
                 problems.append(f"{r}:{n}: product name: {line.strip()[:120]}")
-            if code and "ArtCraft" in line and r not in ARTCRAFT_LAUNCHER_FILES and not re.search(r"ArtCraft team|ARTCRAFT_WEBSITE|artcraftWebsite|Documents/ArtCraft/Agents|join\(.ArtCraft.\)", line):
+            if code and "ArtCraft" in line and r not in ARTCRAFT_LAUNCHER_FILES and not re.search(r"ArtCraft team|ARTCRAFT_WEBSITE|artcraftWebsite|Documents/ArtCraft/Agents|Programs[\\/]ArtCraft|(?:\"|\x27|/|\\)ArtCraft[\\/]Ubunye|redirected documents/ArtCraft|join\(.ArtCraft.\)", line):
                 problems.append(f"{r}:{n}: ArtCraft: {line.strip()[:120]}")
             if p.suffix == ".tsv" and "\t" in line:
                 cols = line.split("\t")
