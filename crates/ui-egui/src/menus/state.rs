@@ -198,7 +198,7 @@ fn leading_rule(app: &PhotocraftApp, id: &str) -> Option<bool> {
     }
     // Ubunye: no in-app check runs; Help › Check for Updates opens the download page, so it is always on.
     if id == "help.checkForUpdates" {
-        return true;
+        return Some(true);
     }
     // Fit Artboard on Screen needs a board to fit (the bridged view command carries no engine rule).
     if id == "view.fitArtboardOnScreen" {
