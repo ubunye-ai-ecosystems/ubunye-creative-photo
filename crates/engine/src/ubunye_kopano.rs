@@ -338,6 +338,8 @@ pub fn specs() -> Vec<CommandSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // the engine's session, with every command installed (`CoreSession`, which the commands take, installs none)
+    use crate::Session;
 
     /// The staging area and bundle cache are one per process (one session per window in the
     /// app); tests run in parallel threads, so they take turns.
