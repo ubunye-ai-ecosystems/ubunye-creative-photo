@@ -28,8 +28,9 @@ use photocraft_format::zip::{ZipReader, ZipWriter};
 use photocraft_format::{LoadOptions, PcraftWriter, SaveOptions};
 use serde_json::{Value, json};
 
+use crate::CoreSession as Session;
 use crate::commands::CommandSpec;
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result};
 
 /// Raw bytes of objects one `kopano.objects` reply may carry (about 6.7 MiB as base64).
 const REPLY_BUDGET: usize = 5 << 20;
@@ -93,7 +94,7 @@ fn target<'a>(s: &'a Session, p: &Value) -> Result<&'a crate::DocState> {
         None | Some(Value::Null) => s.active().ok_or(EngineError::NoDocument),
         Some(v) => {
             let id = v.as_u64().ok_or_else(|| bad("kopano", "`doc` must be a document id"))?;
-            s.documents().iter().find(|d| d.doc.id.0 == id).ok_or_else(|| EngineError::Other("the shared document is closed".into()))
+            s.documents().iter().find(|d| d.doc.id.0 == id).map(|d| &**d).ok_or_else(|| EngineError::Other("the shared document is closed".into()))
         }
     }
 }
@@ -296,7 +297,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Collaboration Export",
             menu: &[],
             shortcut: None,
-            params: r#"{} → {manifest, revision}"#,
+            params: r#"{"doc": id? (the shared document; default the active one)} → {manifest, revision}"#,
             enabled: has_doc,
             run: export,
             journal: false,
@@ -306,7 +307,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Collaboration Objects",
             menu: &[],
             shortcut: None,
-            params: r#"{"hashes":[blake3 hex,…]} → {objects:{hash: base64 zstd}, more:[hash], missing:[hash]}"#,
+            params: r#"{"hashes":[blake3 hex,…], "doc": id?} → {objects:{hash: base64 zstd}, more:[hash], missing:[hash]}"#,
             enabled: has_doc,
             run: objects,
             journal: false,
@@ -316,7 +317,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Collaboration Stage",
             menu: &[],
             shortcut: None,
-            params: r#"{"objects":{blake3 hex: base64 zstd}} → {staged, bytes}"#,
+            params: r#"{"objects":{blake3 hex: base64 zstd}, "doc": id?} → {staged, bytes}"#,
             enabled: crate::commands::always,
             run: stage,
             journal: false,
@@ -326,7 +327,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Teammate Update",
             menu: &[],
             shortcut: None,
-            params: r#"{"manifest": .pcraft manifest, "revision": n? (refused if the document moved)} → {revision, fromStage, fromDocument} (one undo step)"#,
+            params: r#"{"manifest": .pcraft manifest, "revision": n? (refused if the document moved), "doc": id?} → {revision, fromStage, fromDocument} (one undo step)"#,
             enabled: has_doc,
             run: import,
             journal: false,
@@ -337,6 +338,8 @@ pub fn specs() -> Vec<CommandSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // the engine's session, with every command installed (`CoreSession`, which the commands take, installs none)
+    use crate::Session;
 
     /// The staging area and bundle cache are one per process (one session per window in the
     /// app); tests run in parallel threads, so they take turns.

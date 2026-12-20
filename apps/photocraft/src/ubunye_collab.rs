@@ -400,9 +400,8 @@ fn owner_only(path: &Path) -> Result<(), String> {
 pub fn install_gates(services: &mut Services) {
     let step: fn(&str, &serde_json::Value) -> photocraft_engine::Result<()> = photocraft_automation::workspace::authorize_desktop_engine_step;
     services.automation_authorize = Some(step);
-    services.automation_command = Some(Box::new(|id: &str, params: &serde_json::Value| {
-        photocraft_automation::workspace::authorize_desktop_engine_command(id, params).map_err(|error| error.to_string())
-    }));
+    services.automation_command =
+        Some(Box::new(|id: &str, params: &serde_json::Value| photocraft_automation::workspace::authorize_desktop_engine_step(id, params)));
 }
 
 /// The Share & Collaborate window's [`StartControl`]. `existing`: the `--control` server this
@@ -427,7 +426,10 @@ pub fn start_control(existing: Option<(u16, String, Option<PathBuf>)>, home: Opt
         let token_file = token_path(home.as_deref(), port)?;
         write_token(&token_file, &token)?;
         install_gates(services);
-        let rx = crate::control_server::start(listener, token, ctx.clone());
+        let host = craft::ui::runtime::windows::WindowHost::of(ctx);
+        let (rx, server) = craft::automation::server::serve(listener, token, host).map_err(|e| format!("could not start the control server: {e}"))?;
+        // The server serves for the rest of the run (dropping its handle would stop it).
+        std::mem::forget(server);
         log::info!("collaboration: control server started on 127.0.0.1:{port} for the collaboration service");
         Ok(Started { link: ControlLink { port, token_file }, rx: Some(rx) })
     })
