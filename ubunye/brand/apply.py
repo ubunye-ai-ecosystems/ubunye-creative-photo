@@ -266,6 +266,7 @@ KEEP_LINE = re.compile(
             r"PhotoCraft transform preview",  # test fixture
             r"PhotoCraft 2026",  # benchmark text
             r"DEFLATE-compressed PhotoCraft",  # test fixture
+            r"<\?PhotoCraft|target == \"PhotoCraft\"",  # the Image Processor settings file's processing-instruction target (a file format marker; a name with a space is not valid XML)
         ]
     ),
     re.IGNORECASE,

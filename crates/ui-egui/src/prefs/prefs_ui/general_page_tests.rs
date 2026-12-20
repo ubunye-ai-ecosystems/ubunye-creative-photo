@@ -60,8 +60,8 @@ fn the_options_box_holds_the_reference_check_boxes_in_two_columns() {
 
     let interpolation = h.get_by_role_and_label(Role::ComboBox, "Image Interpolation").rect();
     assert!(interpolation.bottom() <= options.rect().top(), "the dropdowns come before the box");
-    let updates = h.get_by_role_and_label(Role::CheckBox, "Automatically Check for Updates").rect();
-    assert!(updates.top() >= options.rect().bottom(), "Automatically Check for Updates is below the box: {updates:?}");
+    // Ubunye: no update check runs by itself, so the preference is hidden
+    assert!(h.query_by_role_and_label(Role::CheckBox, "Automatically Check for Updates").is_none(), "the hidden preference is not offered");
     for zoom in ZOOM {
         assert!(h.query_by_label(zoom).is_none(), "{zoom} is on Tools, not General");
     }
