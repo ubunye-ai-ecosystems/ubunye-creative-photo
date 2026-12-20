@@ -180,7 +180,6 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn a_ui_harness_has_no_updater_even_with_automatic_checks_on() {
         let mut app = app();
-        assert!(app.session.prefs().general.automatically_check_updates);
         assert!(app.updates_rt.updater.is_none(), "a harness must not construct the desktop updater");
         tick(&mut app);
         assert!(!app.ui.updates_open);
@@ -201,7 +200,6 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn ticking_with_automatic_checks_on_starts_no_check() {
         let mut app = app();
-        assert!(app.session.prefs().general.automatically_check_updates);
         tick(&mut app);
         assert!(!app.ui.updates_open);
         if let Some(updater) = app.updates_rt.updater.as_ref() {

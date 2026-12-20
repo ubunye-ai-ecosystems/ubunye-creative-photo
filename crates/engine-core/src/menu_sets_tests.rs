@@ -250,13 +250,13 @@ fn a_saved_set_holds_only_valid_colours_and_a_bounded_count() {
 #[test]
 fn bad_set_names_are_errors_and_a_good_one_is_trimmed() {
     let mut s = crate::session();
-    for name in ["", "   ", "photocraft defaults", "a\u{7}b", &"x".repeat(65)] {
+    for name in ["", "   ", "ubunye photo defaults", "a\u{7}b", &"x".repeat(65)] {
         assert!(s.execute("edit.menus", json!({"saveSet": name})).is_err(), "{name:?}");
         assert!(s.execute("edit.menus", json!({"deleteSet": name})).is_err(), "{name:?}");
     }
     // The built-in set's own name is reserved, but spelling it loads the built-in menus; a name
     // nothing holds is an error, loading or switching.
-    assert!(s.execute("edit.menus", json!({"useSet": "photocraft defaults"})).is_ok(), "the built-in set by any spelling");
+    assert!(s.execute("edit.menus", json!({"useSet": "ubunye photo defaults"})).is_ok(), "the built-in set by any spelling");
     for name in ["Nope", "a\u{7}b", &"x".repeat(65)] {
         assert!(s.execute("edit.menus", json!({"useSet": name})).is_err(), "{name:?}");
         assert!(s.execute("edit.menus", json!({"activeSet": name})).is_err(), "{name:?}");
