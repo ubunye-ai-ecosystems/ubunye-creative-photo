@@ -16,7 +16,6 @@ fn harness() -> Harness<'static, Box<PhotocraftApp>> {
     let mut h = Harness::builder().with_size(vec2(1440.0, 900.0)).with_max_steps(64).with_step_dt(1.0 / 60.0).build_eframe(|cc| {
         PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
         let mut s = photocraft_engine::Session::new();
-        s.edit_prefs(|p| p.general.automatically_check_updates = false);
         s.execute("file.new", json!({"width": 96, "height": 64})).unwrap();
         s.execute("layer.newAdjustmentLayer.photoFilter", json!({})).unwrap();
         let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), s, crate::Services::default());

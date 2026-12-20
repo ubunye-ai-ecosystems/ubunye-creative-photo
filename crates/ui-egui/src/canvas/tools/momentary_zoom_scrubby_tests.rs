@@ -19,7 +19,6 @@ fn harness(scrubby: bool) -> AppHarness {
         app.ui.tool = Tool::Move;
         app.ui.tool_options.zoom_scrubby = scrubby;
         // No update check: a release found on the network opens a prompt over the canvas, which takes a click.
-        app.session.edit_prefs(|p| p.general.automatically_check_updates = false);
         app
     });
     h.run_steps(4);
