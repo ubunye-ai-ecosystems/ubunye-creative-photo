@@ -233,7 +233,7 @@ mod tests {
     use super::*;
     use crate::{Services, menus};
     use photocraft_engine::Session;
-    use std::sync::{Arc, Mutex, mpsc};
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     fn app() -> Box<PhotocraftApp> {
