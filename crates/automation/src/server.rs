@@ -460,7 +460,12 @@ pub struct UiSetParams {
     /// zoom of its browser), toolbarColumns (1 up to the toolbar's cells, its width in tool columns), recentView
     /// ("grid" or "list", the Home screen's recent files), pathSelectLayers ("active" or "all", the Path
     /// Selection tool's Select: choice) and toolPresetPicker (true opens the tool preset picker under
-    /// the options bar's tool icon, false closes it; `ui.inspect` reports it). Other fields are an error.
+    /// the options bar's tool icon, false closes it; `ui.inspect` reports it). true is refused while
+    /// the options bar is off, the Home screen is up, a drawn or changed crop is pending, text is being
+    /// typed or a transform box is open: commit or cancel that edit first. The edit is checked as it
+    /// is before the request, so a patch that also selects another tool (which would end a pending
+    /// crop) is refused too and applies nothing: send the tool in one call, then true in the next.
+    /// Other fields are an error.
     pub fields: Value,
 }
 
@@ -765,7 +770,16 @@ impl PhotocraftMcp {
     }
 
     fn gui_unavailable(&self, name: &str) -> Result<CallToolResult, McpError> {
-        let message = if matches!(&*self.backend, Backend::Live(_)) {
+        let message = if let Backend::Live(live) = &*self.backend
+            && live.confined()
+        {
+            format!(
+                "`{name}` needs the Ubunye Photo desktop app, and this MCP session is running headless: the open window keeps \
+                 agents to folders outside this session's automation roots. Save any headless work you want to keep before \
+                 restarting. Choose agent folders inside the roots (Preferences › AI Integrations), or give roots that hold \
+                 them, then restart this MCP session."
+            )
+        } else if matches!(&*self.backend, Backend::Live(_)) {
             format!(
                 "`{name}` needs the Ubunye Photo desktop app, and this MCP session is running headless. \
                  Save any headless work you want to keep before restarting. \
@@ -882,7 +896,7 @@ impl PhotocraftMcp {
             return to_result(r);
         }
         match &*self.backend {
-            Backend::Live(live) => match live.window_folders().await {
+            Backend::Live(live) => match live.agent_folders().await {
                 Ok(folders) => Ok(ok_json(&craft::control::agents::folders_answer(&folders))),
                 Err(e) => Ok(fail(e)),
             },
@@ -1491,6 +1505,8 @@ impl PhotocraftMcp {
 }
 
 mod conventions;
+/// What the server tells MCP clients about its tools when they connect.
+pub use conventions::INSTRUCTIONS as MCP_INSTRUCTIONS;
 mod progress;
 mod transport;
 

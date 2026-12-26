@@ -26,6 +26,8 @@ pub use photocraft_engine_vector::{
 };
 
 mod install;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod perf_report;
 /// Kopano sync plumbing (Ubunye fork; see the module docs).
 pub mod ubunye_kopano;
 

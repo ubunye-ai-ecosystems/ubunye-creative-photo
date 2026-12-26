@@ -7,13 +7,13 @@
     "branch": "main",
     "license": "MIT OR Apache-2.0"
   },
-  "last_checked_at": "2026-12-19T22:00:00Z",
+  "last_checked_at": "2026-12-26T22:00:00Z",
   "last_integrated": {
-    "sha": "553f034bf2484ae1b64bd8a8f271b486c7a4cfd9",
-    "date": "2026-12-19T21:47:47+01:00",
+    "sha": "9b152c3e2ad4fb96a8c9933abb2be79d83465957",
+    "date": "2026-12-26T21:42:33+00:00",
     "upstream_version": "0.24.6",
-    "upstream_tag": "v0.20.1 (newest tag contained; Cargo.toml says 0.24.6)",
-    "upstream_describe": "v0.20.1-27263-g553f034bf2",
+    "upstream_tag": "v0.20.1 (newest release tag contained; Cargo.toml says 0.24.6)",
+    "upstream_describe": "v0.24.6-nightly.20261225.51728791796.1.g3d27be07e0fa-4539-g9b152c3e2a",
     "method": "merge",
     "merged_pr": null,
     "merged_by": null,
@@ -86,6 +86,17 @@
       "ci": "pending",
       "recorded_at": "2026-12-19T22:00:00Z",
       "note": "branch sync/upstream-2026-12-19, built on the unmerged sync/upstream-2026-11-21 (PR 20, superseded); upstream split the engine into engine-core/paint/vector crates: Kopano commands re-registered in the facade; updater still ours (Check for Updates opens the product page, no automatic check, tick() is a no-op); upstream CI/nightly/nix dropped; Ubunye 0.8.2",
+      "merged_pr": null
+    },
+    {
+      "sha": "9b152c3e2ad4fb96a8c9933abb2be79d83465957",
+      "outcome": "merge",
+      "commits": 7789,
+      "conflicts": 42,
+      "conflict_hunks": null,
+      "ci": "pending",
+      "recorded_at": "2026-12-26T22:00:00Z",
+      "note": "branch sync/upstream-2026-12-26, built on the unmerged sync/upstream-2026-12-19 (PR 21, superseded); 16 upstream-only CI/scripts files dropped, brand re-applied by apply.py, catalog branding moved to crates/ui-base/build.rs (upstream moved the i18n embedding there), updater still ours; Ubunye 0.8.1",
       "merged_pr": null
     }
   ]

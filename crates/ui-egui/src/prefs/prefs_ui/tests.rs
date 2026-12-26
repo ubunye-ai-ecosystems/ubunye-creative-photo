@@ -6,9 +6,10 @@ use craft::keymap::{Binding, CommandRef, Policy};
 use craft::menu::{Chord, ItemKind, Node, ThemeChoice, ThemeLabels};
 use craft::settings::testing::{MemoryFiles, retry_delay};
 use craft::settings::{Location, OpenOptions, Settings, SettingsFiles, SettingsStore};
-use craft::theme::ThemeId;
+use craft::theme::{ModeChoice, ThemeId};
 use craft::ui::patterns::preferences::{PrefValue, SettingsDraft};
 use egui::{Color32, vec2};
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use photocraft_engine::prefs::SavedPrefsExt;
 use photocraft_engine::prefs::{self, AppearanceMode};
 use photocraft_engine::preset_store::PresetStoreExt;
@@ -173,10 +174,18 @@ pub(super) fn prefs_harness(
     h
 }
 
-/// The Appearance menu's rows (items only).
+/// The Appearance menu's rows (items only), its Light Theme and Dark Theme submenus' included.
 fn theme_rows(app: &PhotocraftApp) -> Vec<craft::menu::Item> {
-    let nodes = theme_menu(app).items(&ThemeLabels::default());
-    nodes.into_iter().filter_map(|node| if let Node::Item(item) = node { Some(item) } else { None }).collect()
+    fn items(node: Node, out: &mut Vec<craft::menu::Item>) {
+        match node {
+            Node::Item(item) => out.push(item),
+            Node::Submenu { children, .. } => children.into_iter().for_each(|child| items(child, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    items(theme_submenu(app, &ThemeLabels::default()), &mut out);
+    out
 }
 
 /// The row of `choice` among `rows`.
@@ -424,7 +433,8 @@ fn system_theme_menu_choice_stays_checked_as_the_appearance_changes() {
     PhotocraftApp::setup_context(&ctx, Default::default());
     app.run("prefs.set", json!({"values": {"interface.darkTheme": "solarizedDark", "interface.lightTheme": "adwaita"}})).unwrap();
     appearance_frame(&mut app, &ctx, Some(egui::Theme::Light));
-    pick_theme(&mut app, &ctx, &ThemeChoice::System);
+    let system = ThemeChoice::Mode(ModeChoice::System);
+    pick_theme(&mut app, &ctx, &system);
     appearance_frame(&mut app, &ctx, Some(egui::Theme::Light));
     let interface = app.session.prefs().interface.clone();
     let saved = saved_text(&store).unwrap();
@@ -432,9 +442,17 @@ fn system_theme_menu_choice_stays_checked_as_the_appearance_changes() {
     for appearance in [Some(egui::Theme::Light), Some(egui::Theme::Dark), None] {
         appearance_frame(&mut app, &ctx, appearance);
         let rows = theme_rows(&app);
-        assert_eq!(theme_row(&rows, &ThemeChoice::System).kind, ItemKind::Radio(true));
-        for item in rows.iter().filter(|item| item.command != ThemeChoice::System.command() && item.command != ThemeChoice::NextMode.command()) {
-            assert_eq!(item.kind, ItemKind::Radio(false), "{}", item.label);
+        assert_eq!(theme_row(&rows, &system).kind, ItemKind::Radio(true));
+        // The fixed modes stay unchecked; each slot keeps its saved theme checked, whatever the system shows.
+        for mode in [ModeChoice::Light, ModeChoice::Dark] {
+            assert_eq!(theme_row(&rows, &ThemeChoice::Mode(mode)).kind, ItemKind::Radio(false), "{mode:?}");
+        }
+        let checked: Vec<_> =
+            rows.iter().filter(|item| item.kind == ItemKind::Radio(true)).filter_map(|item| ThemeChoice::from_command(&item.command)).collect();
+        let slots = [ThemeChoice::theme(AppTheme::solarized_dark().id().clone(), true), ThemeChoice::theme(AppTheme::adwaita().id().clone(), false)];
+        assert_eq!(checked.len(), 3, "the mode and one row per slot: {checked:?}");
+        for slot in &slots {
+            assert!(checked.contains(slot), "{slot:?} in {checked:?}");
         }
         assert_eq!(app.session.prefs().interface.appearance_mode, AppearanceMode::Auto);
         assert_eq!(app.session.prefs().interface, interface);
@@ -448,7 +466,8 @@ fn system_theme_menu_choice_stays_checked_as_the_appearance_changes() {
         assert_palette(&ctx, &AppTheme::solarized_dark());
         let rows = theme_rows(&app);
         assert_eq!(theme_row(&rows, &solarized).kind, ItemKind::Radio(true));
-        assert_eq!(theme_row(&rows, &ThemeChoice::System).kind, ItemKind::Radio(false));
+        assert_eq!(theme_row(&rows, &ThemeChoice::Mode(ModeChoice::Dark)).kind, ItemKind::Radio(true));
+        assert_eq!(theme_row(&rows, &system).kind, ItemKind::Radio(false));
         assert_eq!(stored(&store)["interface"]["appearanceMode"], "dark");
         assert_eq!(app.session.prefs().interface.light_theme, "craft.adwaita");
     }
@@ -490,20 +509,28 @@ fn theme_star_saves_favorite_and_menu_groups_it() {
     use egui_kittest::kittest::Queryable;
     let (_, files) = app_with_store();
     let mut h = prefs_harness(&files, "interface", vec2(1280.0, 800.0), |_| {});
-    h.get_by_label("Classic").hover();
+    // The shared group's theme list shows the suite's names and reveals the star on the hovered row.
+    // Every row has a star in the accessibility tree; only the hovered row's is drawn.
+    let row = h.get_by_label("Pro Light Gray").rect();
+    h.get_by_label("Pro Light Gray").hover();
     h.run_steps(2);
-    h.get_by_label("Add to Favorites: Classic").click();
+    let star = h.query_all_by_label("Add to Favorites").find(|star| row.y_range().contains(star.rect().center().y));
+    star.expect("the hovered row's star").click();
     h.run_steps(2);
     // The window has no Apply button (#17014): apply as the control channel does and keep it open.
     apply_window(h.state_mut()).unwrap();
     h.run_steps(2);
-    assert_eq!(h.state().session.prefs().interface.favorite_themes, vec!["craft.classic"]);
-    assert!(h.query_by_label("Remove from Favorites: Classic").is_some());
-    let nodes = theme_menu(h.state()).favorite_items(&ThemeLabels::default(), CommandRef::new("edit.preferences.interface"));
-    let listed: Vec<_> = nodes.iter().filter_map(|node| if let Node::Item(item) = node { Some(item.command.clone()) } else { None }).collect();
-    let classic = ThemeChoice::theme(ThemeId::parse("craft.classic").unwrap(), false);
-    assert!(listed.contains(&classic.command()), "{listed:?}");
-    assert_eq!(listed.len(), 2, "the settings row and the one favourite: {listed:?}");
+    assert_eq!(h.state().session.prefs().interface.favorite_themes, vec!["craft.pro-light-gray"]);
+    assert!(h.query_by_label("Remove from Favorites").is_some(), "the star shows the saved favourite");
+    // The menu's Favorites rows are its theme rows outside the Light Theme and Dark Theme submenus.
+    let Node::Submenu { children, .. } = theme_submenu(h.state(), &ThemeLabels::default()) else { panic!("the Appearance submenu") };
+    let listed: Vec<_> = children
+        .iter()
+        .filter_map(|node| if let Node::Item(item) = node { ThemeChoice::from_command(&item.command) } else { None })
+        .filter(|choice| matches!(choice, ThemeChoice::Theme { .. }))
+        .collect();
+    let light_gray = ThemeChoice::theme(ThemeId::parse("craft.pro-light-gray").unwrap(), false);
+    assert_eq!(listed, vec![light_gray], "the one favourite, in the one mode Ubunye Photo offers it in");
 }
 
 /// #17096: Comfortable picked in the Appearance page's Size row stays picked, is saved and goes to the suite; before,
@@ -529,7 +556,7 @@ fn appearance_size_row_keeps_comfortable_and_shares_it_with_the_suite() {
     assert_eq!(app.session.prefs().interface.density, prefs::UiDensity::Comfortable);
     assert_eq!(stored(&files)["interface"]["density"], "comfortable");
     app.framework.sync_theme(&mut app.session);
-    assert_eq!(app.framework.suite().shown().size, Some(craft::theme::Size::Comfortable), "the suite has it");
+    assert_eq!(app.framework.suite().shown(&craft::theme_store::Scope::Suite).size, Some(craft::theme::Size::Comfortable), "the suite has it");
 }
 
 // --- the settings store -------------------------------------------------------------------------------------------
@@ -1093,16 +1120,16 @@ fn restart_cases() -> Vec<Case> {
             seed: None,
             set: Box::new(|app, ctx| {
                 app.ui.tool_options.move_auto_select = false;
-                app.ui.tool_options.feather = 12.0;
+                app.ui.tool_options.set_feather(crate::state::Tool::RectMarquee, 12.0);
                 app.ui.tool_options.transform.interpolation = Some(Interpolation::NearestNeighbor);
                 crate::tool_memory::persist(app, ctx);
             }),
             check: Box::new(|app, _, stored| {
                 assert_eq!(stored["toolOptions"]["transform"]["interpolation"], "nearestNeighbor");
                 assert!(!app.ui.tool_options.move_auto_select);
-                assert_eq!(app.ui.tool_options.feather, 12.0);
+                assert_eq!(app.ui.tool_options.feather(crate::state::Tool::RectMarquee), 12.0);
                 assert_eq!(app.ui.tool_options.transform.interpolation, Some(Interpolation::NearestNeighbor));
-                assert_eq!(app.ui.tool_options.tolerance, crate::state::ToolOptions::default().tolerance, "only what differs is stored");
+                assert_eq!(app.ui.tool_options.magic_wand_tolerance, crate::state::ToolOptions::default().magic_wand_tolerance, "only what differs is stored");
             }),
         },
         Case {
@@ -1264,13 +1291,13 @@ fn damaged_cases() -> (Vec<Loaded>, Vec<Case>) {
     for bad in [json!("FutureTool"), json!(42), json!({}), json!([])] {
         cases.push(loaded("selected tool", json!({"selectedTool": bad, "toolOptions": {"feather": 12.0}}), |app| {
             assert_eq!(app.ui.tool, Tool::Move);
-            assert_eq!(app.ui.tool_options.feather, 12.0);
+            assert_eq!(app.ui.tool_options.feather(crate::state::Tool::RectMarquee), 12.0);
         }));
     }
     for bad in [json!("Pencil"), json!(42), json!({"B": "Pencil"})] {
         cases.push(loaded("group tools", json!({"groupTools": bad, "toolOptions": {"feather": 12.0}}), |app| {
             assert_eq!(app.ui.group_tools, [Tool::Move]);
-            assert_eq!(app.ui.tool_options.feather, 12.0);
+            assert_eq!(app.ui.tool_options.feather(crate::state::Tool::RectMarquee), 12.0);
         }));
     }
     cases.push(loaded("group tools that partly read back", json!({"groupTools": ["FutureTool", "Pencil", 7, {}, "PaintBucket", "Pencil"]}), |app| {
@@ -1287,7 +1314,7 @@ fn damaged_cases() -> (Vec<Loaded>, Vec<Case>) {
         move |app| {
             let o = &app.ui.tool_options;
             let d = d();
-            assert_eq!((o.feather, o.tolerance, o.polygon_sides, o.eyedropper.size), (1000.0, 0.0, 3, d.eyedropper.size));
+            assert_eq!((o.feather(Tool::Lasso), o.magic_wand_tolerance, o.polygon_sides, o.eyedropper.size), (1000.0, 0.0, 3, d.eyedropper.size));
             assert_eq!((o.crop.guide_orientation, o.fill_opacity, o.magnetic.width), (d.crop.guide_orientation, 1.0, 256.0));
             let ratio_top = *craft::ui::bars::ConstraintFields::RATIO_RANGE.end() as f32;
             assert_eq!((o.pattern_stamp_angle, o.marquee_width), (-180.0, ratio_top), "a ratio is cut to the Fixed Ratio top");
@@ -1296,7 +1323,11 @@ fn damaged_cases() -> (Vec<Loaded>, Vec<Case>) {
         },
     ));
     cases.push(loaded("tool options: a good value is left alone", json!({"toolOptions": {"feather": 12.5}}), move |app| {
-        assert_eq!(*app.ui.tool_options, crate::state::ToolOptions { feather: 12.5, ..d() });
+        let mut want = d();
+        for tool in Tool::ALL {
+            want.set_feather(tool, 12.5);
+        }
+        assert_eq!(*app.ui.tool_options, want);
         let mut def = d();
         crate::tool_memory::sanitize(&mut def);
         assert_eq!(def, d(), "in-range defaults never change");
@@ -1304,8 +1335,8 @@ fn damaged_cases() -> (Vec<Loaded>, Vec<Case>) {
     for (bad, tolerance) in [(json!("junk"), 32.0), (json!({"move_auto_select": "no", "feather": 1e300, "tolerance": 5.0, "unknown": 1}), 5.0)] {
         cases.push(loaded("tool options of the wrong type", json!({"toolOptions": bad}), move |app| {
             let o = &app.ui.tool_options;
-            assert!(o.move_auto_select && o.feather == 0.0);
-            assert_eq!(o.tolerance, tolerance);
+            assert!(o.move_auto_select && o.feather(Tool::RectMarquee) == 0.0);
+            assert_eq!(o.magic_wand_tolerance, tolerance);
         }));
     }
     for bad in [json!("junk"), json!(42), json!({"owner": [1], "brushes": "x"}), json!({"brushes": {"Eraser": 5}})] {
@@ -1347,7 +1378,7 @@ fn damaged_cases() -> (Vec<Loaded>, Vec<Case>) {
             |app| {
                 assert_eq!(app.session.tools.foreground, [0.0, 0.0, 0.0, 1.0]);
                 assert_eq!(app.session.tools.background, [0.2, 0.4, 0.6, 1.0]);
-                assert_eq!(app.ui.tool_options.feather, 12.0);
+                assert_eq!(app.ui.tool_options.feather(crate::state::Tool::RectMarquee), 12.0);
             },
         ));
     }
@@ -1590,7 +1621,7 @@ fn reset_tools_clear_the_remembered_options_and_brushes() {
     let (mut app, store) = app_with_store();
     let ctx = egui::Context::default();
     tick(&mut app, &ctx);
-    app.ui.tool_options.feather = 12.0;
+    app.ui.tool_options.set_feather(crate::state::Tool::RectMarquee, 12.0);
     app.ui.tool_options.strength = 80.0;
     app.session.tools.brush.size = 77.0;
     app.session.tools.brush_changed();
@@ -1613,7 +1644,7 @@ fn reset_tools_clear_the_remembered_options_and_brushes() {
     tick(&mut app, &ctx);
     let saved = stored(&store);
     assert!(saved["toolOptions"].get("strength").is_none(), "the Smudge's Strength is forgotten");
-    assert_eq!(saved["toolOptions"]["feather"], json!(12.0), "the marquee's Feather is not the Smudge's");
+    assert_eq!(saved["toolOptions"]["selection_feather"]["rectMarquee"], json!(12.0), "the marquee's Feather is not the Smudge's");
     assert!(saved["toolBrushes"]["brushes"].get("Eraser").is_some());
 
     crate::menus::invoke(&mut app, &ctx, crate::tool_reset::RESET_ALL, json!({"confirmed": true})).unwrap();
@@ -2554,46 +2585,81 @@ fn painted_texts(h: &egui_kittest::Harness<'static, Box<PhotocraftApp>>) -> Vec<
     out
 }
 
-/// #15553: Preferences › Interface labels Appearance Mode once: the Appearance page draws the row with its own label,
-/// and the window adds none.
+/// #15553: Preferences › Interface labels the appearance mode once: the shared Appearance group draws the row with its
+/// own label ("Mode"), and the window adds none of its own ("Appearance Mode").
 #[test]
 fn the_appearance_mode_row_shows_its_label_once() {
     let (_, files) = app_with_store();
     let h = prefs_harness(&files, "interface", vec2(1280.0, 800.0), |_| {});
-    let shown = painted_texts(&h).into_iter().filter(|(text, _)| text == "Appearance Mode").count();
-    assert_eq!(shown, 1, "\"Appearance Mode\" is painted once");
+    let count = |name: &str| painted_texts(&h).into_iter().filter(|(text, _)| text == name).count();
+    assert_eq!(count("Mode"), 1, "\"Mode\" is painted once");
+    assert_eq!(count("Appearance Mode"), 0, "the window adds no label of its own");
 }
 
-/// #15554: Preferences › Interface shows Appearance (the mode and the canvas), then Presentation (language, font size,
-/// scale), then Options, and the rows of all three share one label column.
+/// #15554: Preferences › Interface shows Appearance (the shared group's mode and the canvas), then Presentation
+/// (language, scale), then Options, and the rows of all three share one label column.
 #[test]
 fn the_interface_page_lists_appearance_presentation_then_options_on_one_label_column() {
     let (_, files) = app_with_store();
     let h = prefs_harness(&files, "interface", vec2(1280.0, 800.0), |_| {});
     let texts = painted_texts(&h);
     let at = |name: &str| texts.iter().find(|(text, _)| text == name).map(|(_, rect)| *rect).unwrap_or_else(|| panic!("{name:?} is painted"));
-    let order = ["Appearance", "Appearance Mode", "Canvas color", "Presentation", "UI Language", "UI Font Size", "UI Scaling", "Options"];
+    let order = ["Appearance", "Mode", "Canvas color", "Presentation", "UI Language", "UI Scaling", "Options"];
     let tops: Vec<f32> = order.iter().map(|name| at(name).top()).collect();
     assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "top to bottom {order:?}: {tops:?}");
-    let ends: Vec<f32> = ["Appearance Mode", "UI Language", "Notification Duration (seconds)"].iter().map(|name| at(name).right()).collect();
+    let ends: Vec<f32> = ["Mode", "UI Language", "Notification Duration (seconds)"].iter().map(|name| at(name).right()).collect();
     assert!(ends.iter().all(|end| (end - ends[0]).abs() < 0.5), "one right-aligned label column: {ends:?}");
 }
 
 /// The rows of Preferences › Performance that draw their own label or heading show it once: the window adds no second
-/// "Rendering mode" beside the select's own, and no "Memory usage (MB)" beside the Memory Usage heading. Memory Usage
-/// Percent's check box supplies its label, so the window adds none.
+/// "Graphics Processor Settings" beside the box's title, and no "Memory usage (MB)" beside the Memory Usage title. The one
+/// memory amount has its label once, although a field and a bar change it.
 #[test]
 fn self_labelled_performance_rows_show_their_label_once() {
     let (_, files) = app_with_store();
     let h = prefs_harness(&files, "performance", vec2(1280.0, 800.0), |_| {});
     let texts: Vec<String> = painted_texts(&h).into_iter().map(|(text, _)| text.to_lowercase()).collect();
     let count = |wanted: &dyn Fn(&str) -> bool| texts.iter().filter(|text| wanted(text)).count();
-    assert_eq!(count(&|t| t == "rendering mode"), 1, "Rendering Mode is labelled once: {texts:?}");
-    assert_eq!(count(&|t| t.starts_with("memory usage") && t != "memory usage percent"), 1, "Memory Usage is labelled once: {texts:?}");
-    assert_eq!(count(&|t| t == "memory usage percent"), 1, "Memory Usage Percent is labelled once: {texts:?}");
+    assert_eq!(count(&|t| t.starts_with("graphics processor settings")), 1, "Graphics Processor Settings is labelled once: {texts:?}");
+    assert_eq!(count(&|t| t.starts_with("memory usage")), 1, "Memory Usage is labelled once: {texts:?}");
+    assert_eq!(count(&|t| t == "let photocraft use"), 1, "Let Ubunye Photo Use is labelled once: {texts:?}");
 }
 
-/// #18831: Performance shows the Graphics block, and its Advanced section the GPU Backend choice, on every system, not
+#[test]
+fn the_compositing_checkboxes_persist_their_choice() {
+    /// The setting switches the whole process: on again for the tests after this one.
+    struct SwitchOn;
+    impl Drop for SwitchOn {
+        fn drop(&mut self) {
+            photocraft_compose::set_multithreaded(true);
+        }
+    }
+    let _switch_on = SwitchOn;
+    checkbox_persists_its_choice("Foreground Composite Caching", |p| p.foreground_composite_caching);
+    checkbox_persists_its_choice("Multithreaded compositing", |p| p.multithreaded_compositing);
+}
+
+/// The Performance checkbox `label` is ticked on a new install, edits the draft only, and is saved by OK.
+fn checkbox_persists_its_choice(label: &str, read: fn(&photocraft_engine::prefs::Performance) -> bool) {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::{NodeT as _, Queryable};
+
+    let (_, files) = app_with_store();
+    let mut h = prefs_harness(&files, "performance", vec2(1400.0, 1000.0), |_| {});
+    let checkbox = h.get_by_role_and_label(Role::CheckBox, label);
+    assert_eq!(checkbox.accesskit_node().toggled(), Some(Toggled::True));
+    checkbox.scroll_to_me();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::CheckBox, label).click();
+    h.run_steps(3);
+    assert_eq!(h.get_by_role_and_label(Role::CheckBox, label).accesskit_node().toggled(), Some(Toggled::False));
+    assert!(read(&h.state().session.prefs().performance), "the checkbox edits the draft");
+    crate::dialogs::testing::confirm(h.state_mut(), craft::ui::dialog::dialog_id("photocraft.preferences")).unwrap();
+    save_preferences(h.state_mut()).unwrap();
+    assert!(!read(&app_on(&files).session.prefs().performance));
+}
+
+/// #18831: Performance shows the graphics settings, and their advanced dialog the GPU Backend choice, on every system, not
 /// only on Linux where the adapter choice lives. The choice lists the backends the system can use; choosing one and
 /// pressing OK saves it.
 #[test]
@@ -2610,14 +2676,15 @@ fn the_gpu_backend_choice_shows_on_every_system() {
     };
     let (_, files) = app_with_store();
     let mut h = prefs_harness(&files, "performance", vec2(1280.0, 800.0), |_| {});
-    assert!(painted_texts(&h).iter().any(|(text, _)| text == "Graphics"), "the Graphics block is shown");
-    h.get_by_role_and_label(Role::Button, "Advanced").click();
+    h.get_by_role_and_label(Role::Button, "Advanced Settings…").click();
     h.run_steps(3);
     h.get_by_role_and_label(Role::ComboBox, "GPU Backend").click();
     h.run_steps(3);
     assert!(h.query_by_label(unlisted).is_none(), "{unlisted} is not offered on this system");
     h.get_by_label(label).click();
     h.run_steps(3);
+    h.get_by_role_and_label(Role::Dialog, "Advanced Graphics Processor Settings").get_by_label("OK").click();
+    h.run_steps(4);
     h.get_by_label("OK").click();
     h.run_steps(4);
     assert_eq!(h.state().session.prefs().performance.gpu_backend, backend, "the chosen backend is saved");
@@ -2647,7 +2714,7 @@ fn preferences_buttons_stand_in_a_column_beside_the_page() {
     }
     // The page is the body labelled with its title that holds its rows; a row's text alone can end well short of the
     // page's right edge.
-    let row = painted_texts(&h).into_iter().find(|(text, _)| text == "History states").map(|(_, rect)| rect).expect("the page is shown");
+    let row = painted_texts(&h).into_iter().find(|(text, _)| text == "History States").map(|(_, rect)| rect).expect("the page is shown");
     let page = h
         .query_all_by_label("Performance")
         .map(|node| node.rect())
@@ -2701,11 +2768,11 @@ fn null_tool_options_still_restores_colors_and_per_tool_brushes() {
     );
 }
 
-/// #18833: Memory Usage Percent keeps its label whole, on one line, after the Preferences window is made wider. The
-/// check box went into the control column of the label column without room for its label, which then broke one
+/// #18833: Performance's memory setting keeps its label whole, on one line, after the Preferences window is made wider. Its
+/// former check box went into the control column of the label column without room for its label, which then broke one
 /// letter per line and was clipped to the row: only "M" showed.
 #[test]
-fn memory_usage_percent_keeps_its_label_whole_in_a_wider_window() {
+fn the_memory_setting_keeps_its_label_whole_in_a_wider_window() {
     use egui_kittest::kittest::Queryable;
     let (_, files) = app_with_store();
     let size = vec2(1280.0, 800.0);
@@ -2727,9 +2794,18 @@ fn memory_usage_percent_keeps_its_label_whole_in_a_wider_window() {
     h.run_steps(4);
     let texts = painted_texts(&h);
     let rect = |name: &str| texts.iter().find(|(text, _)| text == name).map(|(_, rect)| *rect).unwrap_or_else(|| panic!("{name:?} is painted"));
-    let line = rect("History states").height();
-    let label = rect("Memory Usage Percent");
-    assert!(label.height() < line * 1.5, "Memory Usage Percent stays on one line: {label:?}, a line is {line}");
+    let line = rect("History States").height();
+    let label = rect("Let Ubunye Photo Use");
+    assert!(label.height() < line * 1.5, "Let Ubunye Photo Use: stays on one line: {label:?}, a line is {line}");
+}
+
+/// #21967: Preferences › General shows the Color picker choice only on Windows, where the system Color Picker is.
+#[test]
+fn the_color_picker_choice_shows_only_on_windows() {
+    let files = Arc::new(MemoryFiles::default());
+    let h = prefs_harness(&files, "general", vec2(1280.0, 800.0), |_| {});
+    let shown = h.query_all_by_role(egui::accesskit::Role::ComboBox).any(|n| n.accesskit_node().label().as_deref() == Some("Color picker"));
+    assert_eq!(shown, cfg!(target_os = "windows"), "the Color picker row shows on Windows only");
 }
 
 /// #10585: the Actions panel's closed set folders come back after a restart, a folder opened again comes back open,

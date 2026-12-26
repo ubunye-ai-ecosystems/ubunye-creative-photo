@@ -23,7 +23,8 @@ const SAVING: [&str; 6] = [
     "Do not append \"copy\" to filename when saving a copy",
 ];
 
-const COMPATIBILITY: [&str; 3] = ["Ignore EXIF Profile Tag", "Ask Before Saving Layered TIFF Files", "Maximize PSD and PSB File Compatibility"];
+const COMPATIBILITY: [&str; 4] =
+    ["Ignore EXIF Profile Tag", "Ignore Rotation Metadata", "Ask Before Saving Layered TIFF Files", "Maximize PSD and PSB File Compatibility"];
 
 fn page() -> H {
     let mut h = Harness::builder().with_size(egui::vec2(1600.0, 1400.0)).with_step_dt(1.0 / 60.0).with_max_steps(64).build_eframe(|cc| {
@@ -78,6 +79,20 @@ fn the_recent_file_list_row_stands_below_the_boxes_and_photocraft_rows_follow() 
     }
 }
 
+/// A File Handling row left out of the list in `file_handling_page` has no group, which the window draws first: the
+/// Scripts Folder field would sit above File Saving Options.
+#[test]
+fn the_scripts_folder_field_is_in_photocrafts_group_not_above_the_boxes() {
+    let h = page();
+    let saving = h.get_by_role_and_label(Role::Group, "File Saving Options").rect();
+    let more = h.get_by_role_and_label(Role::Group, "More Options");
+    let field = more
+        .query_all_by_role(Role::TextInput)
+        .find(|node| label(node).to_lowercase().contains("scripts"))
+        .expect("the Scripts Folder field is in Ubunye Photo's group");
+    assert!(field.rect().top() >= saving.bottom(), "the field is below File Saving Options: {:?} vs {saving:?}", field.rect());
+}
+
 /// The entries of the dropdown at `key`, and its value, as the window builds them from the default preferences.
 fn dropdown(key: &str, prefs: &prefs::Preferences) -> (String, Vec<String>) {
     let ctx = egui::Context::default();
@@ -94,7 +109,10 @@ fn the_dropdowns_list_the_reference_entries_in_its_order() {
     assert_eq!(dropdown("fileHandling.imagePreviews", &defaults).1, ["Never Save", "Always Save", "Ask When Saving"]);
     assert_eq!(dropdown("fileHandling.maximizePsdCompatibility", &defaults).1, ["Never", "Always", "Ask"]);
     assert_eq!(dropdown(FILE_EXTENSION, &defaults).1, ["Use Lower Case", "Use Upper Case"]);
-    let (_, intervals) = dropdown("fileHandling.autosaveMinutes", &defaults);
+    let mut h = page();
+    h.get_by_role_and_label(Role::ComboBox, "Recovery Interval").click();
+    h.run_steps(3);
+    let intervals: Vec<String> = h.query_all_by_role(Role::ListBoxOption).filter_map(|node| node.accesskit_node().label()).collect();
     assert_eq!(intervals.len(), craft::platform::autosave::INTERVAL_CHOICES_MINUTES.len(), "one entry per stored interval: {intervals:?}");
 }
 
