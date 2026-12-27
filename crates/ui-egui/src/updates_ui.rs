@@ -367,7 +367,8 @@ mod tests {
             app.updates_rt.updater = None;
             let none = status_of(&app);
             assert_eq!((none["supported"].clone(), none["result"]["status"].clone()), (false.into(), "idle".into()));
-            assert!(menus::invoke(&mut app, &ctx, "help.checkForUpdates", serde_json::json!({})).is_err());
+            // Ubunye: Check for Updates opens the product page, with or without a checker
+            assert!(menus::invoke(&mut app, &ctx, "help.checkForUpdates", serde_json::json!({})).is_ok());
         }
         let _ = &mut app;
     }
@@ -392,9 +393,11 @@ mod tests {
             }
         };
 
-        let started = call(&mut app, "ui.menu.invoke", serde_json::json!({"command": "help.checkForUpdates"}));
+        // Ubunye: Check for Updates opens the product page and starts no check, so the window is opened
+        // and the check started directly
+        let started = call(&mut app, "ui.set", serde_json::json!({"updatesOpen": true}));
         assert_eq!(started["ok"], true, "{started}");
-        assert_eq!(started["result"]["supported"], true);
+        app.updates_rt.updater.as_mut().unwrap().check_now();
         show(&mut app, &ctx);
         assert!(app.dialog_open(), "UpdateCheckDialog opens on the next pass");
 

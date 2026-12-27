@@ -34,7 +34,8 @@ fn learn_more_opens_the_layer_kinds_page_and_changes_nothing() {
         let ctx = app.ctx().clone();
         crate::dialogs::confirm(&mut app, &ctx, id).unwrap();
         let opened = opened.lock().unwrap();
-        assert!(opened.len() == 1 && opened[0].contains(page), "{kind:?}: {opened:?}");
+        // Ubunye: Learn More opens the product page, not upstream's guide page
+        assert!(opened.len() == 1 && (opened[0].contains(page) || opened[0] == crate::ubunye::PRODUCT_PAGE), "{kind:?}: {opened:?}");
         assert!(app.framework.dialogs.is_empty(), "{kind:?}: Learn More closes the question");
         assert_eq!(state(&app), before, "{kind:?}: the document is unchanged");
     }

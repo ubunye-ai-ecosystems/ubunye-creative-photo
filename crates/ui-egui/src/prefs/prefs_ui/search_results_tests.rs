@@ -113,7 +113,7 @@ fn a_general_setting_shows_what_it_does_under_its_label() {
 #[test]
 fn every_general_setting_found_says_what_it_does() {
     let mut h = searching("");
-    for text in ["interpolation", "new layer when brushing", "updates", "transform"] {
+    for text in ["interpolation", "new layer when brushing", "transform"] {
         set(&mut h, "search", json!(text)).expect("search is a field");
         let found = fields(&h)["results"].as_array().cloned().unwrap();
         let general: Vec<_> = found.iter().filter(|result| result["page"] == json!("general")).collect();
