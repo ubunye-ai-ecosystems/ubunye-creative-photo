@@ -195,3 +195,5 @@ packaging/windows/install-policy.wxi
 packaging/windows/package.ps1
 packaging/windows/photocraft.wxs
 packaging/windows/portable.txt
+crates/ui-base/build.rs
+crates/ui-base/Cargo.toml

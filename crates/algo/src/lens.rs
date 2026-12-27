@@ -54,6 +54,9 @@ pub struct LensProfile {
     /// Radial scale of red / blue relative to green (`1 + ca`).
     pub ca_red: f64,
     pub ca_blue: f64,
+    /// An LCP camera model keeps its focal-length coordinate system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lcp: Option<crate::lcp::Profile>,
 }
 
 /// Generic profile for a 35 mm-equivalent focal length (typical zoom-lens behaviour: barrel
@@ -147,6 +150,9 @@ pub struct Sample {
 
 /// The inverse map of a [`LensCorrection`] over a frame.
 pub struct LensMap {
+    lcp: Option<crate::lcp::Profile>,
+    frame: Rect,
+    corrections: [bool; 3],
     c: [f64; 2],
     /// Half diagonal (radius normaliser).
     r: f64,
@@ -178,6 +184,9 @@ impl LensMap {
         let hinv = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -h, -g, 1.0];
         let a = lc.angle.to_radians();
         LensMap {
+            lcp: prof.lcp,
+            frame,
+            corrections: [lc.correct_distortion, lc.correct_ca, lc.correct_vignette],
             c,
             r,
             k1: pk1 - lc.distortion / 100.0 * 0.25,
@@ -223,24 +232,38 @@ impl LensMap {
         let t = ((rs2.sqrt() - start) / (1.0 - start + 1e-9)).clamp(0.0, 1.0);
         let ramp = t * t * (3.0 - 2.0 * t);
         let gain = 2f64.powf(self.vig_amount * 1.5 * ramp) / falloff;
-        Some(Sample { p: to_px(1.0), pr: to_px(1.0 + self.ca_r), pb: to_px(1.0 + self.ca_b), gain: gain as f32 })
+        let sample = Sample { p: to_px(1.0), pr: to_px(1.0 + self.ca_r), pb: to_px(1.0 + self.ca_b), gain: gain as f32 };
+        match &self.lcp {
+            Some(profile) => profile.sample(sample, self.frame, self.corrections[0], self.corrections[1], self.corrections[2]),
+            None => Some(sample),
+        }
     }
 }
 
-/// Smallest scale (percent) at which the corrected image covers the whole frame (Auto Scale).
+/// Smallest scale (percent) at which every output pixel samples fully inside the frame (Auto Scale).
 pub fn auto_scale(lc: &LensCorrection, frame: Rect) -> f64 {
+    // Under 2 px a side no pixel centre can sample half a pixel inside, so no scale would do.
+    if frame.width() < 2 || frame.height() < 2 {
+        return lc.scale;
+    }
     let covers = |scale: f64| {
         let m = LensMap::new(&LensCorrection { scale, ..lc.clone() }, frame);
-        let (x0, y0, x1, y1) = (frame.x0 as f64, frame.y0 as f64, frame.x1 as f64, frame.y1 as f64);
-        (0..=40).all(|i| {
-            let t = i as f64 / 40.0;
-            [(x0 + t * (x1 - x0), y0), (x0 + t * (x1 - x0), y1), (x0, y0 + t * (y1 - y0)), (x1, y0 + t * (y1 - y0))]
-                .iter()
-                .all(|&(x, y)| m.sample(x, y).is_some_and(|s| s.p[0] >= x0 - 0.5 && s.p[0] <= x1 + 0.5 && s.p[1] >= y0 - 0.5 && s.p[1] <= y1 + 0.5))
+        // Every border pixel centre must sample at least half a pixel inside the frame: `remap`'s
+        // 1 px soft edge mixes the Edge fill into anything closer (#13992). Each one is checked,
+        // since rotation or perspective with distortion can put the extreme between sparse
+        // points.
+        let (x0, y0, x1, y1) = (frame.x0 as f64 + 0.5, frame.y0 as f64 + 0.5, frame.x1 as f64 - 0.5, frame.y1 as f64 - 0.5);
+        let inside = |x: f64, y: f64| m.sample(x, y).is_some_and(|s| (x0..=x1).contains(&s.p[0]) && (y0..=y1).contains(&s.p[1]));
+        (0..frame.width()).all(|i| {
+            let x = x0 + i as f64;
+            inside(x, y0) && inside(x, y1)
+        }) && (0..frame.height()).all(|j| {
+            let y = y0 + j as f64;
+            inside(x0, y) && inside(x1, y)
         })
     };
     if covers(lc.scale) {
-        // Shrink while it still covers (never below the user's 100 % baseline when it covers).
+        // Already covered at the user's scale: Auto Scale only enlarges.
         return lc.scale;
     }
     let (mut lo, mut hi) = (lc.scale, lc.scale);
@@ -304,7 +327,9 @@ fn remap_impl(src: &Surface, frame: Rect, out_area: Rect, edge: EdgeMode, map: &
         let t = tiles[k];
         let (tw, th) = (t.width() as usize, t.height() as usize);
         let samples: Vec<Option<Sample>> = (0..tw * th).map(|i| map(t.x0 as f64 + (i % tw) as f64 + 0.5, t.y0 as f64 + (i / tw) as f64 + 0.5)).collect();
-        // Source window: bbox of every sample, clamped to the frame.
+        // Source window: bbox of every sample, clamped to the frame. Edge extension repeats the border, so a tile whose
+        // samples all lie past it still reads the border pixels next to them (#30696).
+        let border = i32::from(matches!(edge, EdgeMode::Extension));
         let (mut bx0, mut by0, mut bx1, mut by1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for s in samples.iter().flatten() {
             for p in [s.p, s.pr, s.pb] {
@@ -318,9 +343,9 @@ fn remap_impl(src: &Surface, frame: Rect, out_area: Rect, edge: EdgeMode, map: &
         let win = if bx0 > bx1 {
             Rect::EMPTY
         } else {
-            let clamp_x = |v: f64| (v as i32).clamp(frame.x0, frame.x1);
-            let clamp_y = |v: f64| (v as i32).clamp(frame.y0, frame.y1);
-            Rect::new(clamp_x(bx0.floor() - 3.0), clamp_y(by0.floor() - 3.0), clamp_x(bx1.ceil() + 4.0), clamp_y(by1.ceil() + 4.0))
+            let start = |v: f64, from: i32, to: i32| (v.floor() as i32).saturating_sub(3).clamp(from, to - border);
+            let end = |v: f64, from: i32, to: i32| (v.ceil() as i32).saturating_add(4).clamp(from + border, to);
+            Rect::new(start(bx0, frame.x0, frame.x1), start(by0, frame.y0, frame.y1), end(bx1, frame.x0, frame.x1), end(by1, frame.y0, frame.y1))
         };
         let (ww, wh) = (win.width() as usize, win.height() as usize);
         let mut buf = if win.is_empty() { Vec::new() } else { src.read_region(win) };
@@ -571,3 +596,11 @@ mod tests {
 
 #[cfg(test)]
 mod shared_sample_tests;
+
+#[cfg(test)]
+#[path = "lens_auto_scale_tests.rs"]
+mod lens_auto_scale_tests;
+
+#[cfg(test)]
+#[path = "lens_edge_extension_tests.rs"]
+mod lens_edge_extension_tests;
